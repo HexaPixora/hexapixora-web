@@ -2,24 +2,23 @@ import type { MetadataRoute } from "next";
 import { apiUrl } from "@hexapixora/sdk/server";
 import { siteUrl } from "@/lib/site-url";
 
-// Regenerate at most once an hour — content changes also trigger on-demand
-// revalidation elsewhere, so this is just a safety net for the sitemap.
-export const revalidate = 3600;
+// Built on request, never at deploy time: a deploy that ran while the API was
+// asleep once stored a list without any page or article, and it was served for
+// days.
+export const dynamic = "force-dynamic";
 
-async function getJson<T>(path: string, fallback: T): Promise<T> {
-  try {
-    const res = await fetch(apiUrl(path), { next: { revalidate } });
-    if (!res.ok) return fallback;
-    return (await res.json()) as T;
-  } catch {
-    return fallback;
-  }
+// A failed call must fail the sitemap too. Search engines keep the last list
+// they read and come back; a short list tells them the other pages are gone.
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(apiUrl(path), { cache: "no-store" });
+  if (!res.ok) throw new Error(`Sitemap: ${path} answered ${res.status}`);
+  return (await res.json()) as T;
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [pagesRes, blogsRes] = await Promise.all([
-    getJson<{ data?: any[] }>("/pages", { data: [] }),
-    getJson<{ data?: any[] }>("/blogs?published=true&limit=1000", { data: [] }),
+    getJson<{ data?: any[] }>("/pages"),
+    getJson<{ data?: any[] }>("/blogs?published=true&limit=1000"),
   ]);
 
   const pages = pagesRes?.data ?? [];
